@@ -140,16 +140,26 @@
       border-color: var(--accent);
     }
     .benchmark-banner {
-      margin: 8px 14px 4px;
-      padding: 8px 12px;
-      border-radius: 10px;
-      background: rgba(56, 189, 248, 0.08);
-      border: 1px solid rgba(56, 189, 248, 0.25);
-      font-size: 0.8rem;
-      color: #bae6fd;
+      margin: 10px 14px 6px;
+      padding: 13px 15px;
+      border-radius: 12px;
+      background: rgba(227, 24, 55, 0.14);
+      border: 1.5px solid rgba(227, 24, 55, 0.45);
       display: flex;
       justify-content: space-between;
       align-items: center;
+      gap: 8px;
+    }
+    .benchmark-banner .bm-title {
+      font-size: 0.92rem;
+      font-weight: 700;
+      color: #fecdd3;
+    }
+    .benchmark-banner .bm-val {
+      font-size: 1.15rem;
+      font-weight: 800;
+      color: #ffffff;
+      text-align: right;
     }
     .list {
       padding: 8px 14px;
@@ -175,20 +185,19 @@
       gap: 10px;
     }
     .station-name {
-      font-weight: 700;
-      font-size: 0.96rem;
-      line-height: 1.25;
+      font-weight: 800;
+      font-size: 0.98rem;
+      line-height: 1.3;
     }
     .brand-tag {
       display: inline-block;
-      font-size: 0.7rem;
-      font-weight: 700;
-      padding: 2px 7px;
+      font-size: 0.72rem;
+      font-weight: 800;
+      padding: 2px 8px;
       border-radius: 6px;
-      background: #334155;
-      color: #e2e8f0;
-      margin-right: 5px;
+      margin-right: 6px;
       vertical-align: middle;
+      letter-spacing: 0.02em;
     }
     .discount-badge {
       display: inline-block;
@@ -228,16 +237,33 @@
       justify-content: space-between;
       align-items: center;
       font-size: 0.78rem;
+      gap: 8px;
     }
     .costco-diff { font-weight: 700; }
     .diff-cheaper { color: var(--green); }
     .diff-same { color: var(--accent); }
     .diff-more { color: #fca5a5; }
+    .nav-links {
+      display: flex;
+      gap: 6px;
+      flex-shrink: 0;
+    }
     .nav-links a {
-      color: var(--accent);
       text-decoration: none;
       font-weight: 700;
-      margin-left: 10px;
+      font-size: 0.75rem;
+      padding: 4px 9px;
+      border-radius: 6px;
+    }
+    .nav-waze {
+      background: rgba(51, 204, 255, 0.16);
+      color: #67e8f9;
+      border: 1px solid rgba(51, 204, 255, 0.35);
+    }
+    .nav-gmaps {
+      background: rgba(66, 133, 244, 0.16);
+      color: #93c5fd;
+      border: 1px solid rgba(66, 133, 244, 0.35);
     }
     .empty {
       text-align: center;
@@ -287,8 +313,8 @@
 </div>
 
 <div class="benchmark-banner" id="costcoBanner">
-  <span>Costco Liverpool benchmark:</span>
-  <strong id="costcoPriceLabel">Checking...</strong>
+  <span class="bm-title">Costco Liverpool</span>
+  <span class="bm-val" id="costcoPriceLabel">Checking...</span>
 </div>
 
 <div class="list" id="stationList"></div>
@@ -304,11 +330,32 @@
     sortDist: false,
   };
 
+  // Corporate brand palettes (badge background, badge text, station title text)
+  const BRAND_STYLES = {
+    SHELL:      { bg: "#fbce07", fg: "#dd1d21", title: "#fbce07" },
+    BP:         { bg: "#007f3d", fg: "#ffe600", title: "#4ade80" },
+    COSTCO:     { bg: "#e31837", fg: "#ffffff", title: "#fda4af" },
+    ASDA:       { bg: "#78be20", fg: "#0f172a", title: "#a3e635" },
+    TESCO:      { bg: "#00539f", fg: "#ffffff", title: "#60a5fa" },
+    "SAINSBURY'S": { bg: "#f06c00", fg: "#ffffff", title: "#fb923c" },
+    MORRISONS:  { bg: "#00693e", fg: "#ffdd00", title: "#fde047" },
+    ESSO:       { bg: "#d41e2a", fg: "#ffffff", title: "#f87171" },
+    TEXACO:     { bg: "#e31837", fg: "#ffffff", title: "#f87171" },
+    JET:        { bg: "#ffd100", fg: "#111827", title: "#fde047" },
+    GULF:       { bg: "#ff6319", fg: "#ffffff", title: "#fb923c" },
+    MURCO:      { bg: "#005596", fg: "#ffffff", title: "#60a5fa" },
+    ESSAR:      { bg: "#e31837", fg: "#ffffff", title: "#f87171" },
+  };
+
+  function getBrandStyle(brand) {
+    const key = (brand || "").toUpperCase().trim();
+    return BRAND_STYLES[key] || { bg: "#334155", fg: "#e2e8f0", title: "#f8fafc" };
+  }
+
   function setFuel(type) {
     fuelType = type;
     document.getElementById("btnE10").className = "fuel-btn" + (type === "e10" ? " active-e10" : "");
     document.getElementById("btnB7").className = "fuel-btn" + (type === "b7" ? " active-b7" : "");
-    // Default 25L for petrol (E10), 65L for diesel (B7)
     document.getElementById("litresInput").value = type === "e10" ? 25 : 65;
     render();
   }
@@ -363,10 +410,15 @@
   }
 
   function findCostcoLiverpool(stations) {
-    // Prefer station matching Costco near Waterloo / Liverpool dock (53.428, -2.999)
-    const costcos = stations.filter(s => (s.brand || "").toUpperCase() === "COSTCO" || (s.name || "").toUpperCase().includes("COSTCO"));
+    const costcos = stations.filter(
+      s => (s.brand || "").toUpperCase() === "COSTCO" || (s.name || "").toUpperCase().includes("COSTCO")
+    );
     if (!costcos.length) return null;
-    costcos.sort((a, b) => haversineMiles(53.428, -2.999, a.lat, a.lng) - haversineMiles(53.428, -2.999, b.lat, b.lng));
+    costcos.sort(
+      (a, b) =>
+        haversineMiles(53.428, -2.999, a.lat, a.lng) -
+        haversineMiles(53.428, -2.999, b.lat, b.lng)
+    );
     return costcos[0];
   }
 
@@ -375,20 +427,24 @@
     if (!rawData || !rawData.stations) return;
 
     const maxRadius = parseFloat(document.getElementById("radiusSelect").value) || 3;
-    const litres = Math.max(1, parseFloat(document.getElementById("litresInput").value) || (fuelType === "e10" ? 25 : 65));
+    const litres = Math.max(
+      1,
+      parseFloat(document.getElementById("litresInput").value) || (fuelType === "e10" ? 25 : 65)
+    );
 
-    // Find Costco Liverpool reference price regardless of current radius filter
     const costcoStation = findCostcoLiverpool(rawData.stations);
-    const costcoRefPrice = costcoStation && costcoStation[fuelType] != null ? costcoStation[fuelType] : null;
+    const costcoRefPrice =
+      costcoStation && costcoStation[fuelType] != null ? costcoStation[fuelType] : null;
 
     const bannerPriceEl = document.getElementById("costcoPriceLabel");
     if (costcoRefPrice != null) {
-      bannerPriceEl.textContent = `${costcoRefPrice.toFixed(1)}p/L (£${((costcoRefPrice * litres) / 100).toFixed(2)} for ${litres}L)`;
+      bannerPriceEl.textContent = `${costcoRefPrice.toFixed(1)}p/L · £${((costcoRefPrice * litres) / 100).toFixed(2)} (${litres}L)`;
     } else {
       bannerPriceEl.textContent = "N/A";
     }
 
-    let items = rawData.stations
+    // 1. Filter by fuel availability, Costco toggle, and radius, then take ONLY the nearest 6 stations
+    let nearestSix = rawData.stations
       .filter(s => s[fuelType] != null)
       .filter(s => filters.costco || (s.brand || "").toUpperCase() !== "COSTCO")
       .map(s => {
@@ -399,20 +455,23 @@
         const totalCost = (net * litres) / 100;
         return { ...s, dist, pump, disc, net, totalCost };
       })
-      .filter(s => s.dist <= maxRadius);
+      .filter(s => s.dist <= maxRadius)
+      .sort((a, b) => a.dist - b.dist)
+      .slice(0, 6);
 
-    items.sort((a, b) => {
-      if (filters.sortDist) return a.dist - b.dist || a.net - b.net;
-      return a.net - b.net || a.dist - b.dist;
-    });
+    // 2. Sort those nearest 6 by net price (or keep sorted by distance if toggled)
+    if (!filters.sortDist) {
+      nearestSix.sort((a, b) => a.net - b.net || a.dist - b.dist);
+    }
 
-    if (!items.length) {
+    if (!nearestSix.length) {
       listEl.innerHTML = `<div class="empty">No stations found within ${maxRadius} miles.<br/>Try increasing the radius above.</div>`;
       return;
     }
 
-    listEl.innerHTML = items
+    listEl.innerHTML = nearestSix
       .map((s, idx) => {
+        const style = getBrandStyle(s.brand);
         let compHtml = "";
         if (costcoRefPrice != null) {
           const isCostco = (s.brand || "").toUpperCase() === "COSTCO";
@@ -438,8 +497,8 @@
           <div class="card ${idx === 0 ? "best-deal" : ""}">
             <div class="card-top">
               <div>
-                <div class="station-name">
-                  <span class="brand-tag">${s.brand}</span>${s.name}
+                <div class="station-name" style="color:${style.title};">
+                  <span class="brand-tag" style="background:${style.bg};color:${style.fg};">${s.brand}</span>${s.name}
                   ${s.disc > 0 ? `<span class="discount-badge">-${s.disc}p card</span>` : ""}
                 </div>
                 <div class="addr">${s.dist.toFixed(1)} mi · ${s.address || s.postcode}</div>
@@ -453,8 +512,8 @@
             <div class="card-bottom">
               <div>${compHtml}</div>
               <div class="nav-links">
-                <a href="${wazeUrl}" target="_blank" rel="noopener">Waze</a>
-                <a href="${gmapsUrl}" target="_blank" rel="noopener">Maps</a>
+                <a class="nav-waze" href="${wazeUrl}" target="_blank" rel="noopener">Waze</a>
+                <a class="nav-gmaps" href="${gmapsUrl}" target="_blank" rel="noopener">Google Maps</a>
               </div>
             </div>
           </div>
