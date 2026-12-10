@@ -14,7 +14,7 @@ import urllib.parse
 import urllib.request
 from datetime import datetime, timezone
 
-BASE_URL = "https://www.fuel-finder.service.gov.uk"
+BASE_URL = "https://uk-fuel-proxy.outsync.workers.dev/"
 
 TOKEN_CANDIDATES = [
     f"{BASE_URL}/api/v1/oauth/generate_access_token",
