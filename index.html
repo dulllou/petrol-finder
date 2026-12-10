@@ -330,21 +330,20 @@
     sortDist: false,
   };
 
-  // Corporate brand palettes (badge background, badge text, station title text)
   const BRAND_STYLES = {
-    SHELL:      { bg: "#fbce07", fg: "#dd1d21", title: "#fbce07" },
-    BP:         { bg: "#007f3d", fg: "#ffe600", title: "#4ade80" },
-    COSTCO:     { bg: "#e31837", fg: "#ffffff", title: "#fda4af" },
-    ASDA:       { bg: "#78be20", fg: "#0f172a", title: "#a3e635" },
-    TESCO:      { bg: "#00539f", fg: "#ffffff", title: "#60a5fa" },
+    SHELL:         { bg: "#fbce07", fg: "#dd1d21", title: "#fbce07" },
+    BP:            { bg: "#007f3d", fg: "#ffe600", title: "#4ade80" },
+    COSTCO:        { bg: "#e31837", fg: "#ffffff", title: "#fda4af" },
+    ASDA:          { bg: "#78be20", fg: "#0f172a", title: "#a3e635" },
+    TESCO:         { bg: "#00539f", fg: "#ffffff", title: "#60a5fa" },
     "SAINSBURY'S": { bg: "#f06c00", fg: "#ffffff", title: "#fb923c" },
-    MORRISONS:  { bg: "#00693e", fg: "#ffdd00", title: "#fde047" },
-    ESSO:       { bg: "#d41e2a", fg: "#ffffff", title: "#f87171" },
-    TEXACO:     { bg: "#e31837", fg: "#ffffff", title: "#f87171" },
-    JET:        { bg: "#ffd100", fg: "#111827", title: "#fde047" },
-    GULF:       { bg: "#ff6319", fg: "#ffffff", title: "#fb923c" },
-    MURCO:      { bg: "#005596", fg: "#ffffff", title: "#60a5fa" },
-    ESSAR:      { bg: "#e31837", fg: "#ffffff", title: "#f87171" },
+    MORRISONS:     { bg: "#00693e", fg: "#ffdd00", title: "#fde047" },
+    ESSO:          { bg: "#d41e2a", fg: "#ffffff", title: "#f87171" },
+    TEXACO:        { bg: "#e31837", fg: "#ffffff", title: "#f87171" },
+    JET:           { bg: "#ffd100", fg: "#111827", title: "#fde047" },
+    GULF:          { bg: "#ff6319", fg: "#ffffff", title: "#fb923c" },
+    MURCO:         { bg: "#005596", fg: "#ffffff", title: "#60a5fa" },
+    ESSAR:         { bg: "#e31837", fg: "#ffffff", title: "#f87171" },
   };
 
   function getBrandStyle(brand) {
@@ -352,11 +351,22 @@
     return BRAND_STYLES[key] || { bg: "#334155", fg: "#e2e8f0", title: "#f8fafc" };
   }
 
-  function setFuel(type) {
+  function applyFuelUI(type) {
     fuelType = type;
     document.getElementById("btnE10").className = "fuel-btn" + (type === "e10" ? " active-e10" : "");
     document.getElementById("btnB7").className = "fuel-btn" + (type === "b7" ? " active-b7" : "");
-    document.getElementById("litresInput").value = type === "e10" ? 25 : 65;
+    document.getElementById("litresInput").value = type === "e10" ? 25 : 60;
+  }
+
+  function setFuel(type) {
+    applyFuelUI(type);
+    const url = new URL(window.location.href);
+    if (type === "b7") {
+      url.searchParams.set("fuel", "diesel");
+    } else {
+      url.searchParams.delete("fuel");
+    }
+    window.history.replaceState({}, "", url);
     render();
   }
 
@@ -429,7 +439,7 @@
     const maxRadius = parseFloat(document.getElementById("radiusSelect").value) || 3;
     const litres = Math.max(
       1,
-      parseFloat(document.getElementById("litresInput").value) || (fuelType === "e10" ? 25 : 65)
+      parseFloat(document.getElementById("litresInput").value) || (fuelType === "e10" ? 25 : 60)
     );
 
     const costcoStation = findCostcoLiverpool(rawData.stations);
@@ -443,7 +453,6 @@
       bannerPriceEl.textContent = "N/A";
     }
 
-    // 1. Filter by fuel availability, Costco toggle, and radius, then take ONLY the nearest 6 stations
     let nearestSix = rawData.stations
       .filter(s => s[fuelType] != null)
       .filter(s => filters.costco || (s.brand || "").toUpperCase() !== "COSTCO")
@@ -459,7 +468,6 @@
       .sort((a, b) => a.dist - b.dist)
       .slice(0, 6);
 
-    // 2. Sort those nearest 6 by net price (or keep sorted by distance if toggled)
     if (!filters.sortDist) {
       nearestSix.sort((a, b) => a.net - b.net || a.dist - b.dist);
     }
@@ -523,6 +531,14 @@
   }
 
   async function init() {
+    const params = new URLSearchParams(window.location.search);
+    const fuelParam = (params.get("fuel") || "").toLowerCase();
+    if (fuelParam === "diesel" || fuelParam === "b7") {
+      applyFuelUI("b7");
+    } else {
+      applyFuelUI("e10");
+    }
+
     try {
       const resp = await fetch("prices.json?t=" + Date.now());
       rawData = await resp.json();
