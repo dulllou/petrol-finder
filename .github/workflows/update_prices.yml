@@ -1,0 +1,44 @@
+name: Update Live UK Fuel Prices
+
+on:
+  schedule:
+    # Runs every 30 minutes (aligned with GOV.UK Fuel Finder 30-min statutory update rule)
+    - cron: "*/30 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  update-prices:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Fetch latest GOV.UK Fuel Finder prices
+        env:
+          FUEL_FINDER_CLIENT_ID: ${{ secrets.FUEL_FINDER_CLIENT_ID }}
+          FUEL_FINDER_CLIENT_SECRET: ${{ secrets.FUEL_FINDER_CLIENT_SECRET }}
+          # Centered on Bootle / Liverpool (35-mile radius covers Merseyside, Wirral, Southport & Manchester)
+          FILTER_LAT: "53.4576"
+          FILTER_LNG: "-2.9961"
+          FILTER_RADIUS_MILES: "35"
+        run: python3 fetch_prices.py
+
+      - name: Commit and push updated prices.json
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add prices.json
+          if git diff --staged --quiet; then
+            echo "No price changes detected."
+          else
+            git commit -m "chore: update live fuel prices ($(date -u +'%Y-%m-%d %H:%M UTC'))"
+            git push
+          fi
