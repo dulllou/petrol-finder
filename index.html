@@ -1,0 +1,526 @@
+<!DOCTYPE html>
+<html lang="zh-HK">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="theme-color" content="#0f172a" />
+  <title>Petrol Finder UK · 實時油價比價</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    * { -webkit-tap-highlight-color: transparent; }
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang HK", "Microsoft JhengHei", sans-serif; }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+    @keyframes pulse-dot { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
+    .live-dot { animation: pulse-dot 2s infinite; }
+  </style>
+</head>
+<body class="bg-slate-100 text-slate-900 min-h-screen pb-24">
+
+  <!-- Top App Bar -->
+  <header class="bg-slate-900 text-white sticky top-0 z-40 shadow-md">
+    <div class="max-w-lg mx-auto px-4 pt-3 pb-2">
+      <div class="flex items-center justify-between gap-2">
+        <div>
+          <div class="flex items-center gap-2">
+            <span class="text-lg font-bold tracking-tight">⛽ Petrol Finder UK</span>
+            <span id="dataBadge" class="inline-flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-400/30">
+              <span class="w-1.5 h-1.5 rounded-full bg-amber-400 live-dot"></span>
+              載入中...
+            </span>
+          </div>
+          <p id="lastUpdatedText" class="text-[11px] text-slate-400 mt-0.5">正在連線至 GOV.UK 實時數據源...</p>
+        </div>
+        <button id="gpsBtn" onclick="requestGPS()" class="flex items-center gap-1.5 bg-emerald-600 hover:bg-emerald-500 active:scale-95 transition text-white text-xs font-semibold px-3 py-2 rounded-xl shadow">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 2v2m0 16v2m10-10h-2M4 12H2m15.364-5.364l-1.414 1.414M8.05 15.95l-1.414 1.414m0-11.314l1.414 1.414m9.9 9.9l1.414 1.414M12 8a4 4 0 100 8 4 4 0 000-8z"/>
+          </svg>
+          <span id="gpsBtnLabel">GPS 定位</span>
+        </button>
+      </div>
+
+      <!-- Dedicated Fuel Tabs (E10 vs B7 Diesel) -->
+      <div class="grid grid-cols-2 gap-2 mt-3 bg-slate-800 p-1 rounded-xl">
+        <button id="tabE10" onclick="switchFuel('e10')" class="py-2 px-3 rounded-lg text-xs font-bold transition flex items-center justify-center gap-1.5 bg-emerald-600 text-white shadow">
+          <span>⛽ Unleaded E10</span>
+          <span class="text-[10px] opacity-85 font-normal">無鉛汽油</span>
+        </button>
+        <button id="tabB7" onclick="switchFuel('b7')" class="py-2 px-3 rounded-lg text-xs font-bold transition flex items-center justify-center gap-1.5 text-slate-300 hover:text-white">
+          <span>🛢️ Diesel B7</span>
+          <span class="text-[10px] opacity-85 font-normal">Sharan 2.0 TDI</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- Quick Location Presets -->
+    <div class="bg-slate-800/80 border-t border-slate-700/70">
+      <div class="max-w-lg mx-auto px-4 py-2 flex items-center gap-1.5 overflow-x-auto no-scrollbar text-xs">
+        <span class="text-slate-400 shrink-0 text-[11px]">位置:</span>
+        <button onclick="setPreset('Bootle L20', 53.4576, -2.9961)" data-preset="Bootle L20" class="preset-btn shrink-0 px-2.5 py-1 rounded-full bg-slate-700 text-white font-medium">Bootle L20</button>
+        <button onclick="setPreset('Costco L3', 53.4216, -2.9972)" data-preset="Costco L3" class="preset-btn shrink-0 px-2.5 py-1 rounded-full bg-slate-700/60 text-slate-300">Costco L3</button>
+        <button onclick="setPreset('Aintree L9', 53.4748, -2.9535)" data-preset="Aintree L9" class="preset-btn shrink-0 px-2.5 py-1 rounded-full bg-slate-700/60 text-slate-300">Aintree L9</button>
+        <button onclick="setPreset('Wallasey CH44', 53.4231, -3.0468)" data-preset="Wallasey CH44" class="preset-btn shrink-0 px-2.5 py-1 rounded-full bg-slate-700/60 text-slate-300">Wallasey</button>
+        <button onclick="setPreset('Southport PR8', 53.6458, -3.0101)" data-preset="Southport PR8" class="preset-btn shrink-0 px-2.5 py-1 rounded-full bg-slate-700/60 text-slate-300">Southport</button>
+        <button onclick="setPreset('Manchester M1', 53.4794, -2.2453)" data-preset="Manchester M1" class="preset-btn shrink-0 px-2.5 py-1 rounded-full bg-slate-700/60 text-slate-300">Manchester</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="max-w-lg mx-auto px-4 pt-3 space-y-3">
+
+    <!-- Benchmark & Tank Summary Strip -->
+    <section id="summaryBanner" class="bg-white rounded-2xl p-3.5 shadow-sm border border-slate-200/80">
+      <div class="flex items-center justify-between">
+        <div>
+          <div class="text-[11px] font-medium text-slate-500" id="activeLocationLabel">目前基準: Bootle L20</div>
+          <div class="flex items-baseline gap-2 mt-0.5">
+            <span class="text-xs text-slate-500">附近最低折實價</span>
+            <span id="bestPriceDisplay" class="text-2xl font-extrabold text-emerald-600">--.-p</span>
+            <span id="bestBrandDisplay" class="text-xs font-semibold px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700">--</span>
+          </div>
+        </div>
+        <div class="text-right">
+          <div class="text-[11px] text-slate-500">區域平均牌價</div>
+          <div id="avgPriceDisplay" class="text-base font-bold text-slate-800">--.-p/L</div>
+          <div id="tankPresetLabel" class="text-[11px] text-slate-500 mt-0.5">滿缸 45L 預算</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Collapsible Fuel Card & Costco Wallet -->
+    <section class="bg-white rounded-2xl shadow-sm border border-slate-200/80 overflow-hidden">
+      <button onclick="toggleWallet()" class="w-full px-3.5 py-2.5 flex items-center justify-between text-left">
+        <div class="flex items-center gap-2">
+          <span class="text-sm font-bold text-slate-800">💳 我的油卡及會員錢包</span>
+          <span id="activeCardsBadge" class="text-[11px] font-medium px-2 py-0.5 rounded-full bg-blue-50 text-blue-700">3 項生效中</span>
+        </div>
+        <svg id="walletChevron" class="w-4 h-4 text-slate-400 transition-transform" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7"/>
+        </svg>
+      </button>
+      <div id="walletBody" class="px-3.5 pb-3.5 pt-1 border-t border-slate-100 space-y-2.5">
+        <!-- Shell Fleet -->
+        <div class="flex items-center justify-between bg-slate-50 p-2.5 rounded-xl">
+          <label class="flex items-center gap-2.5 cursor-pointer">
+            <input type="checkbox" id="chkShell" checked onchange="renderStations()" class="w-4 h-4 accent-emerald-600 rounded">
+            <div>
+              <div class="text-xs font-bold text-slate-800">Shell Fleet Card</div>
+              <div class="text-[11px] text-slate-500">Shell 油站牌價直減</div>
+            </div>
+          </label>
+          <div class="flex items-center gap-1">
+            <span class="text-xs font-bold text-emerald-700">-</span>
+            <input type="number" id="discShell" value="6" step="0.5" min="0" max="20" onchange="renderStations()" class="w-12 text-center text-xs font-bold bg-white border border-slate-300 rounded-lg py-1">
+            <span class="text-xs text-slate-600">p/L</span>
+          </div>
+        </div>
+        <!-- Right Fuel Card BP -->
+        <div class="flex items-center justify-between bg-slate-50 p-2.5 rounded-xl">
+          <label class="flex items-center gap-2.5 cursor-pointer">
+            <input type="checkbox" id="chkBp" checked onchange="renderStations()" class="w-4 h-4 accent-emerald-600 rounded">
+            <div>
+              <div class="text-xs font-bold text-slate-800">Right Fuel Card (BP)</div>
+              <div class="text-[11px] text-slate-500">BP 油站牌價直減</div>
+            </div>
+          </label>
+          <div class="flex items-center gap-1">
+            <span class="text-xs font-bold text-emerald-700">-</span>
+            <input type="number" id="discBp" value="5" step="0.5" min="0" max="20" onchange="renderStations()" class="w-12 text-center text-xs font-bold bg-white border border-slate-300 rounded-lg py-1">
+            <span class="text-xs text-slate-600">p/L</span>
+          </div>
+        </div>
+        <!-- Costco Card -->
+        <div class="flex items-center justify-between bg-slate-50 p-2.5 rounded-xl">
+          <label class="flex items-center gap-2.5 cursor-pointer">
+            <input type="checkbox" id="chkCostco" checked onchange="renderStations()" class="w-4 h-4 accent-emerald-600 rounded">
+            <div>
+              <div class="text-xs font-bold text-slate-800">Costco 會員卡</div>
+              <div class="text-[11px] text-slate-500">顯示 Costco 會員專享油站</div>
+            </div>
+          </label>
+          <span class="text-[11px] font-semibold px-2 py-0.5 rounded bg-red-100 text-red-700">會員專享</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- Radius, Sort & Tank Controls -->
+    <section class="flex items-center justify-between gap-2 text-xs">
+      <div class="flex items-center gap-1.5 bg-white px-2.5 py-1.5 rounded-xl border border-slate-200 shadow-sm">
+        <span class="text-slate-500">範圍:</span>
+        <select id="radiusSelect" onchange="renderStations()" class="font-bold text-slate-800 bg-transparent focus:outline-none">
+          <option value="3">3 哩內</option>
+          <option value="5" selected>5 哩內</option>
+          <option value="10">10 哩內</option>
+          <option value="20">20 哩內</option>
+          <option value="50">50 哩內</option>
+        </select>
+      </div>
+
+      <div class="flex items-center gap-1.5 bg-white px-2.5 py-1.5 rounded-xl border border-slate-200 shadow-sm">
+        <span class="text-slate-500">排序:</span>
+        <select id="sortSelect" onchange="renderStations()" class="font-bold text-slate-800 bg-transparent focus:outline-none">
+          <option value="effective" selected>折實最平</option>
+          <option value="distance">距離最近</option>
+          <option value="pump">牌價最平</option>
+        </select>
+      </div>
+
+      <div class="flex items-center gap-1 bg-white px-2.5 py-1.5 rounded-xl border border-slate-200 shadow-sm">
+        <span class="text-slate-500">入油:</span>
+        <input type="number" id="tankLitres" value="45" min="5" max="120" onchange="renderStations()" class="w-10 text-center font-bold text-slate-800 bg-slate-100 rounded py-0.5">
+        <span class="text-slate-600 font-medium">L</span>
+      </div>
+    </section>
+
+    <!-- Station Cards Container -->
+    <section id="stationList" class="space-y-2.5"></section>
+
+    <!-- Detour Worth-It Calculator -->
+    <section class="bg-white rounded-2xl p-4 shadow-sm border border-slate-200/80 space-y-3">
+      <div class="flex items-center justify-between">
+        <h2 class="text-sm font-bold text-slate-800">🧮 繞路入油划算計算機</h2>
+        <span id="calcVehicleBadge" class="text-[11px] font-medium px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">Yaris Hybrid (58 MPG)</span>
+      </div>
+      <div class="grid grid-cols-3 gap-2 text-xs">
+        <div>
+          <label class="block text-[11px] text-slate-500 mb-1">來回多行 (哩)</label>
+          <input type="number" id="detourMiles" value="3.0" step="0.5" min="0" oninput="calcDetour()" class="w-full border border-slate-300 rounded-lg px-2 py-1.5 font-bold">
+        </div>
+        <div>
+          <label class="block text-[11px] text-slate-500 mb-1">車輛油耗 (MPG)</label>
+          <input type="number" id="vehicleMpg" value="58" step="1" min="10" oninput="calcDetour()" class="w-full border border-slate-300 rounded-lg px-2 py-1.5 font-bold">
+        </div>
+        <div>
+          <label class="block text-[11px] text-slate-500 mb-1">目標入油 (L)</label>
+          <input type="number" id="calcLitres" value="45" step="5" min="5" oninput="calcDetour()" class="w-full border border-slate-300 rounded-lg px-2 py-1.5 font-bold">
+        </div>
+      </div>
+      <div id="detourResult" class="bg-slate-50 rounded-xl p-3 text-xs text-slate-700 leading-relaxed">
+        計算中...
+      </div>
+    </section>
+
+  </main>
+
+  <script>
+    const FALLBACK_DATA = {
+      source: "預設離線參考數據 (待連接 GOV.UK API)",
+      updated_at: "2026-12-10T09:30:00Z",
+      benchmarks: { e10_avg: 152.9, b7_avg: 186.2 },
+      stations: [
+        { id: "fb-1", name: "Costco Liverpool", brand: "Costco", address: "30 Waterloo Rd, Liverpool, L3 7HY", postcode: "L3 7HY", lat: 53.4216, lng: -2.9972, e10: 144.9, b7: 175.9, updated: "2026-12-10T09:00:00Z" },
+        { id: "fb-2", name: "Asda Bootle Strand", brand: "Asda", address: "81 Strand Rd, Bootle, L20 4BB", postcode: "L20 4BB", lat: 53.4508, lng: -2.9928, e10: 147.7, b7: 179.7, updated: "2026-12-10T09:00:00Z" },
+        { id: "fb-3", name: "Tesco Extra Litherland", brand: "Tesco", address: "Hawthorne Rd, Litherland, L21 8NZ", postcode: "L21 8NZ", lat: 53.4742, lng: -2.9985, e10: 148.9, b7: 180.9, updated: "2026-12-10T09:00:00Z" },
+        { id: "fb-4", name: "Shell Derby Road", brand: "Shell", address: "Derby Rd, Bootle, L20 8EG", postcode: "L20 8EG", lat: 53.4465, lng: -3.0012, e10: 153.9, b7: 185.9, updated: "2026-12-10T09:00:00Z" },
+        { id: "fb-5", name: "Sainsbury's Crosby", brand: "Sainsbury's", address: "Liverpool Rd, Crosby, L23 5SR", postcode: "L23 5SR", lat: 53.4875, lng: -3.0254, e10: 149.9, b7: 181.9, updated: "2026-12-10T09:00:00Z" },
+        { id: "fb-6", name: "BP Dunnings Bridge", brand: "BP", address: "Dunnings Bridge Rd, Bootle, L30 6UU", postcode: "L30 6UU", lat: 53.4861, lng: -2.9698, e10: 154.9, b7: 186.9, updated: "2026-12-10T09:00:00Z" },
+        { id: "fb-7", name: "JET Breeze Hill", brand: "JET", address: "Southport Rd, Bootle, L20 9LG", postcode: "L20 9LG", lat: 53.4589, lng: -2.9735, e10: 148.5, b7: 180.5, updated: "2026-12-10T09:00:00Z" },
+        { id: "fb-8", name: "Shell Aintree", brand: "Shell", address: "Ormskirk Rd, Aintree, L9 5AE", postcode: "L9 5AE", lat: 53.4755, lng: -2.9542, e10: 152.9, b7: 184.9, updated: "2026-12-10T09:00:00Z" },
+        { id: "fb-9", name: "Asda Wallasey", brand: "Asda", address: "Seaview Rd, Wallasey, CH45 4NZ", postcode: "CH45 4NZ", lat: 53.4271, lng: -3.0485, e10: 147.9, b7: 179.9, updated: "2026-12-10T09:00:00Z" },
+        { id: "fb-10", name: "Tesco Extra Southport", brand: "Tesco", address: "Town Lane, Southport, PR8 5JH", postcode: "PR8 5JH", lat: 53.6335, lng: -2.9762, e10: 148.9, b7: 180.9, updated: "2026-12-10T09:00:00Z" },
+        { id: "fb-11", name: "Costco Manchester", brand: "Costco", address: "Barton Dock Rd, Trafford Park, M41 7PP", postcode: "M41 7PP", lat: 53.4651, lng: -2.3532, e10: 143.9, b7: 174.9, updated: "2026-12-10T09:00:00Z" }
+      ]
+    };
+
+    let state = {
+      fuel: "e10",
+      locationName: "Bootle L20",
+      lat: 53.4576,
+      lng: -2.9961,
+      stations: [],
+      benchmarks: { e10_avg: 152.9, b7_avg: 186.2 },
+      isLive: false,
+      walletOpen: false
+    };
+
+    function haversineMiles(lat1, lon1, lat2, lon2) {
+      const R = 3958.8;
+      const toRad = d => d * Math.PI / 180;
+      const dLat = toRad(lat2 - lat1);
+      const dLon = toRad(lon2 - lon1);
+      const a = Math.sin(dLat / 2) ** 2 +
+                Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
+      return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+    }
+
+    function formatRelativeTime(isoStr) {
+      if (!isoStr) return "剛剛";
+      const dt = new Date(isoStr);
+      if (isNaN(dt.getTime())) return isoStr;
+      const diffMins = Math.max(0, Math.round((Date.now() - dt.getTime()) / 60000));
+      if (diffMins < 1) return "剛剛更新";
+      if (diffMins < 60) return `${diffMins} 分鐘前更新`;
+      const hrs = Math.floor(diffMins / 60);
+      if (hrs < 24) return `${hrs} 小時前更新`;
+      return dt.toLocaleString("zh-HK", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+    }
+
+    async function loadData() {
+      const badge = document.getElementById("dataBadge");
+      const updatedEl = document.getElementById("lastUpdatedText");
+      try {
+        const resp = await fetch(`./prices.json?t=${Date.now()}`, { cache: "no-store" });
+        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+        const data = await resp.json();
+        if (!data.stations || !Array.isArray(data.stations) || data.stations.length === 0) {
+          throw new Error("Empty station list");
+        }
+        state.stations = data.stations;
+        state.benchmarks = data.benchmarks || state.benchmarks;
+        state.isLive = true;
+
+        badge.className = "inline-flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-400/30";
+        badge.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-emerald-400 live-dot"></span>GOV.UK 實時數據 (${data.stations.length} 站)`;
+        updatedEl.textContent = `資料更新: ${formatRelativeTime(data.updated_at)} · 每 30 分鐘自動同步`;
+      } catch (err) {
+        state.stations = FALLBACK_DATA.stations;
+        state.benchmarks = FALLBACK_DATA.benchmarks;
+        state.isLive = false;
+
+        badge.className = "inline-flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-400/30";
+        badge.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-amber-400"></span>後備參考數據`;
+        updatedEl.textContent = `尚未偵測到 prices.json，目前顯示 Merseyside 離線參考價`;
+      }
+      renderStations();
+    }
+
+    function switchFuel(fuel) {
+      state.fuel = fuel;
+      const tabE10 = document.getElementById("tabE10");
+      const tabB7 = document.getElementById("tabB7");
+      const tankInput = document.getElementById("tankLitres");
+      const calcLitres = document.getElementById("calcLitres");
+      const mpgInput = document.getElementById("vehicleMpg");
+      const vehicleBadge = document.getElementById("calcVehicleBadge");
+
+      if (fuel === "e10") {
+        tabE10.className = "py-2 px-3 rounded-lg text-xs font-bold transition flex items-center justify-center gap-1.5 bg-emerald-600 text-white shadow";
+        tabB7.className = "py-2 px-3 rounded-lg text-xs font-bold transition flex items-center justify-center gap-1.5 text-slate-300 hover:text-white";
+        tankInput.value = 45;
+        calcLitres.value = 45;
+        mpgInput.value = 58;
+        vehicleBadge.textContent = "Yaris Hybrid (58 MPG)";
+      } else {
+        tabB7.className = "py-2 px-3 rounded-lg text-xs font-bold transition flex items-center justify-center gap-1.5 bg-amber-600 text-white shadow";
+        tabE10.className = "py-2 px-3 rounded-lg text-xs font-bold transition flex items-center justify-center gap-1.5 text-slate-300 hover:text-white";
+        tankInput.value = 70;
+        calcLitres.value = 70;
+        mpgInput.value = 44;
+        vehicleBadge.textContent = "VW Sharan 2.0 TDI (44 MPG)";
+      }
+      renderStations();
+    }
+
+    function setPreset(name, lat, lng) {
+      state.locationName = name;
+      state.lat = lat;
+      state.lng = lng;
+      document.querySelectorAll(".preset-btn").forEach(btn => {
+        if (btn.dataset.preset === name) {
+          btn.className = "preset-btn shrink-0 px-2.5 py-1 rounded-full bg-emerald-600 text-white font-semibold";
+        } else {
+          btn.className = "preset-btn shrink-0 px-2.5 py-1 rounded-full bg-slate-700/60 text-slate-300";
+        }
+      });
+      renderStations();
+    }
+
+    function requestGPS() {
+      const label = document.getElementById("gpsBtnLabel");
+      if (!navigator.geolocation) {
+        alert("此瀏覽器不支援 GPS 定位功能。");
+        return;
+      }
+      label.textContent = "定位中...";
+      navigator.geolocation.getCurrentPosition(
+        pos => {
+          state.lat = pos.coords.latitude;
+          state.lng = pos.coords.longitude;
+          state.locationName = `GPS 目前位置 (${state.lat.toFixed(3)}, ${state.lng.toFixed(3)})`;
+          label.textContent = "已定位";
+          document.querySelectorAll(".preset-btn").forEach(btn => {
+            btn.className = "preset-btn shrink-0 px-2.5 py-1 rounded-full bg-slate-700/60 text-slate-300";
+          });
+          renderStations();
+        },
+        err => {
+          label.textContent = "GPS 定位";
+          alert(`無法取得 GPS 位置 (${err.message})。請確認網址為 HTTPS 並已允許位置權限。`);
+        },
+        { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 }
+      );
+    }
+
+    function toggleWallet() {
+      state.walletOpen = !state.walletOpen;
+      document.getElementById("walletBody").classList.toggle("hidden", !state.walletOpen);
+      document.getElementById("walletChevron").style.transform = state.walletOpen ? "rotate(180deg)" : "rotate(0deg)";
+    }
+
+    function getCardDiscount(brand) {
+      const b = (brand || "").toLowerCase();
+      const useShell = document.getElementById("chkShell").checked;
+      const useBp = document.getElementById("chkBp").checked;
+      const shellDisc = parseFloat(document.getElementById("discShell").value) || 0;
+      const bpDisc = parseFloat(document.getElementById("discBp").value) || 0;
+
+      if (useShell && b.includes("shell")) {
+        return { pence: shellDisc, label: `Shell Fleet -${shellDisc}p` };
+      }
+      if (useBp && b === "bp") {
+        return { pence: bpDisc, label: `Right Fuel Card -${bpDisc}p` };
+      }
+      return { pence: 0, label: null };
+    }
+
+    function renderStations() {
+      const radius = parseFloat(document.getElementById("radiusSelect").value) || 5;
+      const sortBy = document.getElementById("sortSelect").value;
+      const tankLitres = parseFloat(document.getElementById("tankLitres").value) || (state.fuel === "e10" ? 45 : 70);
+      const showCostco = document.getElementById("chkCostco").checked;
+
+      const activeCount = [
+        document.getElementById("chkShell").checked,
+        document.getElementById("chkBp").checked,
+        showCostco
+      ].filter(Boolean).length;
+      document.getElementById("activeCardsBadge").textContent = `${activeCount} 項生效中`;
+
+      const filtered = state.stations
+        .map(s => {
+          const pumpPrice = state.fuel === "e10" ? s.e10 : s.b7;
+          if (pumpPrice == null) return null;
+          if (!showCostco && (s.brand || "").toLowerCase().includes("costco")) return null;
+          const dist = haversineMiles(state.lat, state.lng, s.lat, s.lng);
+          if (dist > radius) return null;
+          const disc = getCardDiscount(s.brand);
+          const effectivePrice = Math.max(0, +(pumpPrice - disc.pence).toFixed(1));
+          return { ...s, dist, pumpPrice, effectivePrice, disc };
+        })
+        .filter(Boolean);
+
+      filtered.sort((a, b) => {
+        if (sortBy === "distance") return a.dist - b.dist;
+        if (sortBy === "pump") return a.pumpPrice - b.pumpPrice || a.dist - b.dist;
+        return a.effectivePrice - b.effectivePrice || a.dist - b.dist;
+      });
+
+      document.getElementById("activeLocationLabel").textContent = `目前基準: ${state.locationName}`;
+      document.getElementById("tankPresetLabel").textContent = `滿缸 ${tankLitres}L 計算`;
+
+      const avgRef = state.fuel === "e10" ? state.benchmarks.e10_avg : state.benchmarks.b7_avg;
+      document.getElementById("avgPriceDisplay").textContent = `${avgRef.toFixed(1)}p/L`;
+
+      const bestEl = document.getElementById("bestPriceDisplay");
+      const bestBrandEl = document.getElementById("bestBrandDisplay");
+      const accentText = state.fuel === "e10" ? "text-emerald-600" : "text-amber-600";
+
+      if (filtered.length > 0) {
+        const cheapest = [...filtered].sort((a, b) => a.effectivePrice - b.effectivePrice)[0];
+        bestEl.className = `text-2xl font-extrabold ${accentText}`;
+        bestEl.textContent = `${cheapest.effectivePrice.toFixed(1)}p`;
+        bestBrandEl.textContent = `${cheapest.brand} · ${cheapest.dist.toFixed(1)} 哩`;
+        window.__currentCheapest = cheapest.effectivePrice;
+        window.__currentAvg = avgRef;
+      } else {
+        bestEl.textContent = "--.-p";
+        bestBrandEl.textContent = "範圍內無油站";
+        window.__currentCheapest = avgRef - 5;
+        window.__currentAvg = avgRef;
+      }
+
+      const listEl = document.getElementById("stationList");
+      if (filtered.length === 0) {
+        listEl.innerHTML = `
+          <div class="bg-white rounded-2xl p-6 text-center border border-slate-200">
+            <div class="text-sm font-bold text-slate-700">方圓 ${radius} 哩內暫無符合條件的油站</div>
+            <p class="text-xs text-slate-500 mt-1">請嘗試將搜尋範圍擴大至 10 或 20 哩。</p>
+          </div>`;
+        calcDetour();
+        return;
+      }
+
+      const minEffective = Math.min(...filtered.map(s => s.effectivePrice));
+
+      listEl.innerHTML = filtered.slice(0, 25).map((s) => {
+        const isCheapest = s.effectivePrice === minEffective;
+        const isCostco = (s.brand || "").toLowerCase().includes("costco");
+        const tankCost = ((s.effectivePrice * tankLitres) / 100).toFixed(2);
+        const diffVsAvg = ((avgRef - s.effectivePrice) * tankLitres / 100);
+        const wazeUrl = `https://waze.com/ul?ll=${s.lat},${s.lng}&navigate=yes`;
+        const gmapsUrl = `https://www.google.com/maps/dir/?api=1&destination=${s.lat},${s.lng}`;
+
+        return `
+          <article class="bg-white rounded-2xl p-3.5 shadow-sm border ${isCheapest ? (state.fuel === 'e10' ? 'border-emerald-400 ring-1 ring-emerald-400/40' : 'border-amber-400 ring-1 ring-amber-400/40') : 'border-slate-200/80'}">
+            <div class="flex items-start justify-between gap-2">
+              <div class="min-w-0">
+                <div class="flex items-center gap-1.5 flex-wrap">
+                  <span class="text-xs font-extrabold px-2 py-0.5 rounded-md bg-slate-900 text-white">${s.brand}</span>
+                  ${isCheapest ? `<span class="text-[11px] font-bold px-2 py-0.5 rounded-md ${state.fuel === 'e10' ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}">🏆 最抵之選</span>` : ""}
+                  ${isCostco ? `<span class="text-[11px] font-bold px-2 py-0.5 rounded-md bg-red-100 text-red-700">Costco 會員</span>` : ""}
+                  ${s.disc.label ? `<span class="text-[11px] font-bold px-2 py-0.5 rounded-md bg-blue-100 text-blue-800">${s.disc.label}</span>` : ""}
+                </div>
+                <h3 class="text-sm font-bold text-slate-900 truncate mt-1.5">${s.name}</h3>
+                <p class="text-[11px] text-slate-500 truncate">${s.address || s.postcode}</p>
+              </div>
+
+              <div class="text-right shrink-0">
+                <div class="text-xl font-extrabold ${state.fuel === 'e10' ? 'text-emerald-600' : 'text-amber-600'} leading-none">
+                  ${s.effectivePrice.toFixed(1)}<span class="text-xs font-bold">p</span>
+                </div>
+                ${s.disc.pence > 0 ? `<div class="text-[11px] text-slate-400 line-through mt-0.5">牌價 ${s.pumpPrice.toFixed(1)}p</div>` : `<div class="text-[11px] text-slate-400 mt-0.5">每公升</div>`}
+                <div class="text-xs font-bold text-slate-700 mt-1">${s.dist.toFixed(1)} 哩</div>
+              </div>
+            </div>
+
+            <div class="mt-3 pt-2.5 border-t border-slate-100 flex items-center justify-between gap-2">
+              <div class="text-[11px] text-slate-600">
+                入 ${tankLitres}L 約 <strong class="text-slate-900">£${tankCost}</strong>
+                ${diffVsAvg > 0.2 ? `<span class="text-emerald-700 font-semibold">(比均價慳 £${diffVsAvg.toFixed(2)})</span>` : ""}
+              </div>
+              <div class="flex items-center gap-1.5">
+                <a href="${wazeUrl}" target="_blank" rel="noopener" class="px-2.5 py-1 rounded-lg bg-sky-50 hover:bg-sky-100 text-sky-700 text-[11px] font-bold border border-sky-200">
+                  Waze
+                </a>
+                <a href="${gmapsUrl}" target="_blank" rel="noopener" class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-bold">
+                  Maps
+                </a>
+              </div>
+            </div>
+          </article>
+        `;
+      }).join("");
+
+      calcDetour();
+    }
+
+    function calcDetour() {
+      const detourMiles = parseFloat(document.getElementById("detourMiles").value) || 0;
+      const mpg = parseFloat(document.getElementById("vehicleMpg").value) || 50;
+      const litres = parseFloat(document.getElementById("calcLitres").value) || 45;
+      const cheapPrice = window.__currentCheapest || 145.0;
+      const avgPrice = window.__currentAvg || 152.9;
+
+      const litresBurned = (detourMiles / mpg) * 4.54609;
+      const detourCostGbp = (litresBurned * cheapPrice) / 100;
+      const grossSavingsGbp = ((avgPrice - cheapPrice) * litres) / 100;
+      const netSavingsGbp = grossSavingsGbp - detourCostGbp;
+
+      const resEl = document.getElementById("detourResult");
+      if (netSavingsGbp > 0) {
+        resEl.innerHTML = `
+          以最平站 <strong>${cheapPrice.toFixed(1)}p</strong> 對比區域均價 <strong>${avgPrice.toFixed(1)}p</strong>，入 <strong>${litres}L</strong> 可慳 <strong>£${grossSavingsGbp.toFixed(2)}</strong>。<br>
+          扣除來回繞路 ${detourMiles} 哩油費（約耗 ${litresBurned.toFixed(2)}L / £${detourCostGbp.toFixed(2)}）後，<span class="text-emerald-700 font-bold">實際淨慳 £${netSavingsGbp.toFixed(2)}（值得去！）</span>`;
+      } else {
+        resEl.innerHTML = `
+          繞路 ${detourMiles} 哩需額外耗油 <strong>£${detourCostGbp.toFixed(2)}</strong>，高於入油差價（£${grossSavingsGbp.toFixed(2)}），<span class="text-rose-600 font-bold">不建議專程繞路，順路入即可。</span>`;
+      }
+    }
+
+    document.getElementById("walletBody").classList.add("hidden");
+    loadData();
+  </script>
+</body>
+</html>
