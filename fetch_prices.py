@@ -2,29 +2,32 @@
 """
 Fetches real-time UK petrol & diesel prices from the official GOV.UK Fuel Finder API
 and writes a compact JSON feed (`prices.json`) for Petrol Finder UK - Mobile.
-
-Environment variables required:
-  FUEL_FINDER_CLIENT_ID
-  FUEL_FINDER_CLIENT_SECRET
-
-Optional environment variables:
-  FILTER_LAT (default: 53.4576 - Bootle / Liverpool)
-  FILTER_LNG (default: -2.9961)
-  FILTER_RADIUS_MILES (default: 35 - covers Merseyside, Wirral, Southport, Manchester)
 """
 
+import base64
 import json
 import math
 import os
 import sys
 import urllib.error
+import urllib.parse
 import urllib.request
 from datetime import datetime, timezone
 
 BASE_URL = "https://www.fuel-finder.service.gov.uk"
-TOKEN_ENDPOINT = f"{BASE_URL}/api/v1/oauth/generate_access_token"
-PFS_INFO_ENDPOINT = f"{BASE_URL}/api/v1/pfs"
-PFS_PRICES_ENDPOINT = f"{BASE_URL}/api/v1/pfs/fuel-prices"
+
+TOKEN_CANDIDATES = [
+    f"{BASE_URL}/api/v1/oauth/generate_access_token",
+    f"{BASE_URL}/oauth/token",
+    f"{BASE_URL}/v1/oauth/token",
+    f"{BASE_URL}/api/v1/oauth/token",
+]
+
+COMMON_HEADERS = {
+    "Accept": "application/json, text/plain, */*",
+    "Accept-Language": "en-GB,en;q=0.9",
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+}
 
 
 def haversine_miles(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
@@ -36,61 +39,60 @@ def haversine_miles(lat1: float, lon1: float, lat2: float, lon2: float) -> float
     return 2 * r * math.atan2(math.sqrt(a), math.sqrt(1 - a))
 
 
-def http_json(url: str, method: str = "GET", payload: dict | None = None, token: str | None = None):
-    headers = {
-        "Accept": "application/json",
-        "User-Agent": "PetrolFinderUK-PersonalPortal/1.0",
-    }
-    data = None
-    if payload is not None:
-        headers["Content-Type"] = "application/json"
-        data = json.dumps(payload).encode("utf-8")
-    if token:
-        headers["Authorization"] = f"Bearer {token}"
-
-    req = urllib.request.Request(url, data=data, headers=headers, method=method)
-    try:
-        with urllib.request.urlopen(req, timeout=30) as resp:
-            raw = resp.read().decode("utf-8")
-            return resp.status, json.loads(raw) if raw else None
-    except urllib.error.HTTPError as e:
-        if e.code == 404:
-            return 404, None
-        body = e.read().decode("utf-8", errors="ignore")
-        raise RuntimeError(f"HTTP {e.code} on {url}: {body}") from e
-
-
 def get_access_token(client_id: str, client_secret: str) -> str:
-    status, res = http_json(
-        TOKEN_ENDPOINT,
-        method="POST",
-        payload={"client_id": client_id, "client_secret": client_secret},
-    )
-    if status != 200 or not res:
-        raise RuntimeError(f"Failed to obtain OAuth token (status {status})")
-    data = res.get("data", res)
-    token = data.get("access_token")
-    if not token:
-        raise RuntimeError(f"access_token missing from response: {res}")
-    return token
+    form_body = urllib.parse.urlencode(
+        {
+            "grant_type": "client_credentials",
+            "client_id": client_id,
+            "client_secret": client_secret,
+            "scope": "fuelfinder.read",
+        }
+    ).encode("utf-8")
+
+    basic_auth = "Basic " + base64.b64encode(
+        f"{client_id}:{client_secret}".encode("utf-8")
+    ).decode("ascii")
+
+    errors = []
+    for url in TOKEN_CANDIDATES:
+        for mode, headers, body in [
+            (
+                "form+scope",
+                {**COMMON_HEADERS, "Content-Type": "application/x-www-form-urlencoded"},
+                form_body,
+            ),
+            (
+                "form+basic",
+                {
+                    **COMMON_HEADERS,
+                    "Content-Type": "application/x-www-form-urlencoded",
+                    "Authorization": basic_auth,
+                },
+                form_body,
+            ),
+        ]:
+            req = urllib.request.Request(url, data=body, headers=headers, method="POST")
+            try:
+                with urllib.request.urlopen(req, timeout=30) as resp:
+                    res = json.loads(resp.read().decode("utf-8"))
+                    data = res.get("data", res)
+                    token = data.get("access_token")
+                    if token:
+                        print(f"Authenticated via {url} ({mode})")
+                        return token
+            except urllib.error.HTTPError as e:
+                err_txt = e.read().decode("utf-8", errors="ignore")[:200]
+                errors.append(f"{url} [{mode}] -> HTTP {e.code}: {err_txt}")
+
+    raise RuntimeError("Token auth failed:\n" + "\n".join(errors))
 
 
-def fetch_all_batches(endpoint: str, token: str) -> list[dict]:
-    records = []
-    batch = 1
-    while True:
-        url = f"{endpoint}?batch-number={batch}"
-        status, res = http_json(url, method="GET", token=token)
-        if status == 404 or not res:
-            break
-        items = res if isinstance(res, list) else res.get("data", [])
-        if not items:
-            break
-        records.extend(items)
-        if len(items) < 500:
-            break
-        batch += 1
-    return records
+def api_get(url: str, token: str):
+    headers = {**COMMON_HEADERS, "Authorization": f"Bearer {token}"}
+    req = urllib.request.Request(url, headers=headers, method="GET")
+    with urllib.request.urlopen(req, timeout=30) as resp:
+        raw = resp.read().decode("utf-8")
+        return json.loads(raw) if raw else None
 
 
 def normalize_brand(brand_raw: str | None, trading_raw: str | None) -> str:
@@ -135,27 +137,38 @@ def main():
     client_id = os.environ.get("FUEL_FINDER_CLIENT_ID", "").strip()
     client_secret = os.environ.get("FUEL_FINDER_CLIENT_SECRET", "").strip()
     if not client_id or not client_secret:
-        print("Error: FUEL_FINDER_CLIENT_ID and FUEL_FINDER_CLIENT_SECRET must be set.", file=sys.stderr)
-        sys.exit(1)
+        sys.exit("Missing FUEL_FINDER_CLIENT_ID or FUEL_FINDER_CLIENT_SECRET")
 
     center_lat = float(os.environ.get("FILTER_LAT", "53.4576"))
     center_lng = float(os.environ.get("FILTER_LNG", "-2.9961"))
     radius_miles = float(os.environ.get("FILTER_RADIUS_MILES", "35.0"))
 
-    print("Authenticating with GOV.UK Fuel Finder API...")
     token = get_access_token(client_id, client_secret)
 
-    print("Fetching forecourt metadata...")
-    pfs_list = fetch_all_batches(PFS_INFO_ENDPOINT, token)
-    print(f"Retrieved {len(pfs_list)} total UK forecourts.")
+    # Try v1/prices first (per updated docs), fallback to /api/v1/pfs
+    stations_raw = []
+    for endpoint in [f"{BASE_URL}/v1/prices", f"{BASE_URL}/api/v1/pfs/fuel-prices"]:
+        try:
+            res = api_get(endpoint, token)
+            items = res if isinstance(res, list) else (res.get("data") or res.get("stations") or [])
+            if items:
+                print(f"Loaded {len(items)} items from {endpoint}")
+                stations_raw = items
+                break
+        except urllib.error.HTTPError as e:
+            print(f"Endpoint {endpoint} returned HTTP {e.code}")
 
-    meta_by_id = {}
-    for site in pfs_list:
-        if site.get("permanent_closure") or site.get("temporary_closure"):
-            continue
-        loc = site.get("location") or {}
-        lat = loc.get("latitude")
-        lng = loc.get("longitude")
+    if not stations_raw:
+        sys.exit("No price data returned from API endpoints.")
+
+    stations = []
+    e10_values = []
+    b7_values = []
+
+    for idx, site in enumerate(stations_raw):
+        loc = site.get("location") or site
+        lat = loc.get("latitude") or loc.get("lat")
+        lng = loc.get("longitude") or loc.get("lng") or loc.get("lon")
         if lat is None or lng is None:
             continue
         try:
@@ -163,80 +176,48 @@ def main():
         except (TypeError, ValueError):
             continue
 
-        if radius_miles > 0:
-            dist = haversine_miles(center_lat, center_lng, lat_f, lng_f)
-            if dist > radius_miles:
-                continue
-
-        node_id = site.get("node_id")
-        if not node_id:
-            continue
-
-        addr_parts = [
-            loc.get("address_line_1"),
-            loc.get("city"),
-            loc.get("postcode"),
-        ]
-        address = ", ".join([p.strip() for p in addr_parts if p and str(p).strip()])
-
-        meta_by_id[node_id] = {
-            "id": node_id,
-            "name": (site.get("trading_name") or site.get("brand_name") or "Petrol Station").strip(),
-            "brand": normalize_brand(site.get("brand_name"), site.get("trading_name")),
-            "address": address,
-            "postcode": (loc.get("postcode") or "").strip(),
-            "lat": round(lat_f, 6),
-            "lng": round(lng_f, 6),
-            "is_supermarket": bool(site.get("is_supermarket_service_station")),
-            "is_motorway": bool(site.get("is_motorway_service_station")),
-        }
-
-    print(f"Filtered to {len(meta_by_id)} active forecourts within {radius_miles} miles.")
-
-    print("Fetching live fuel prices...")
-    price_records = fetch_all_batches(PFS_PRICES_ENDPOINT, token)
-
-    stations = []
-    e10_values = []
-    b7_values = []
-
-    for rec in price_records:
-        node_id = rec.get("node_id")
-        if node_id not in meta_by_id:
+        if radius_miles > 0 and haversine_miles(center_lat, center_lng, lat_f, lng_f) > radius_miles:
             continue
 
         e10 = None
         b7 = None
-        latest_ts = None
-
-        for fp in rec.get("fuel_prices") or []:
-            ftype = (fp.get("fuel_type") or "").upper()
-            price = parse_price(fp.get("price"))
-            ts = fp.get("price_last_updated") or fp.get("price_change_effective_timestamp")
-            if ts and (latest_ts is None or ts > latest_ts):
-                latest_ts = ts
-
-            if ftype == "E10" and price is not None:
-                e10 = price
-            elif ftype in ("B7_STANDARD", "B7") and price is not None:
-                b7 = price
+        prices = site.get("fuel_prices") or site.get("prices") or {}
+        if isinstance(prices, list):
+            for fp in prices:
+                ft = (fp.get("fuel_type") or fp.get("grade") or "").upper()
+                val = parse_price(fp.get("price"))
+                if ft in ("E10", "UNLEADED") and val:
+                    e10 = val
+                elif ft in ("B7", "B7_STANDARD", "DIESEL") and val:
+                    b7 = val
+        elif isinstance(prices, dict):
+            e10 = parse_price(prices.get("E10") or prices.get("unleaded"))
+            b7 = parse_price(prices.get("B7") or prices.get("B7_STANDARD") or prices.get("diesel"))
 
         if e10 is None and b7 is None:
             continue
 
-        station = dict(meta_by_id[node_id])
-        station["e10"] = e10
-        station["b7"] = b7
-        station["updated"] = latest_ts or datetime.now(timezone.utc).isoformat()
-        stations.append(station)
+        addr_parts = [loc.get("address_line_1") or loc.get("address"), loc.get("city"), loc.get("postcode")]
+        address = ", ".join([str(p).strip() for p in addr_parts if p and str(p).strip()])
 
-        if e10 is not None:
+        stations.append({
+            "id": str(site.get("node_id") or site.get("site_id") or idx),
+            "name": str(site.get("trading_name") or site.get("name") or site.get("brand_name") or "Petrol Station").strip(),
+            "brand": normalize_brand(site.get("brand_name") or site.get("brand"), site.get("trading_name") or site.get("name")),
+            "address": address,
+            "postcode": str(loc.get("postcode") or "").strip(),
+            "lat": round(lat_f, 6),
+            "lng": round(lng_f, 6),
+            "e10": e10,
+            "b7": b7,
+            "updated": site.get("price_last_updated") or datetime.now(timezone.utc).isoformat(),
+        })
+        if e10:
             e10_values.append(e10)
-        if b7 is not None:
+        if b7:
             b7_values.append(b7)
 
     stations.sort(key=lambda s: (s["e10"] if s["e10"] is not None else 9999.0))
-
     output = {
         "source": "GOV.UK Fuel Finder Official API",
         "updated_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
@@ -247,11 +228,9 @@ def main():
         },
         "stations": stations,
     }
-
     with open("prices.json", "w", encoding="utf-8") as f:
         json.dump(output, f, ensure_ascii=False, separators=(",", ":"))
-
-    print(f"Wrote prices.json successfully ({len(stations)} stations).")
+    print(f"Wrote prices.json ({len(stations)} stations)")
 
 
 if __name__ == "__main__":
