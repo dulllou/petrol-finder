@@ -224,4 +224,17 @@ def main():
         "updated_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "station_count": len(stations),
         "benchmarks": {
-            "e10_avg": round(sum(e10_values) / len(e10_values), 1) if e10_values else 152
+            "e10_avg": round(sum(e10_values) / len(e10_values), 1) if e10_values else 152.9,
+            "b7_avg": round(sum(b7_values) / len(b7_values), 1) if b7_values else 186.2,
+        },
+        "stations": stations,
+    }
+
+    with open("prices.json", "w", encoding="utf-8") as f:
+        json.dump(output, f, ensure_ascii=False, separators=(",", ":"))
+
+    print(f"Wrote prices.json successfully ({len(stations)} stations).")
+
+
+if __name__ == "__main__":
+    main()
