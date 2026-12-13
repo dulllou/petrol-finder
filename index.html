@@ -38,15 +38,42 @@
       justify-content: space-between;
       align-items: center;
       margin-bottom: 10px;
+      gap: 6px;
     }
     h1 { font-size: 1.05rem; margin: 0; font-weight: 700; }
+    .badges-right {
+      display: flex;
+      gap: 6px;
+      align-items: center;
+    }
     .sync-badge {
-      font-size: 0.72rem;
+      font-size: 0.7rem;
       color: var(--muted);
       background: #1e293b;
       padding: 3px 8px;
       border-radius: 999px;
       border: 1px solid var(--card-border);
+      white-space: nowrap;
+    }
+    .loc-badge {
+      font-size: 0.7rem;
+      font-weight: 700;
+      padding: 3px 8px;
+      border-radius: 999px;
+      border: 1px solid var(--card-border);
+      background: #1e293b;
+      color: var(--muted);
+      white-space: nowrap;
+    }
+    .loc-badge.gps-ok {
+      border-color: rgba(34, 197, 94, 0.5);
+      background: rgba(34, 197, 94, 0.15);
+      color: #86efac;
+    }
+    .loc-badge.gps-err {
+      border-color: rgba(245, 158, 11, 0.5);
+      background: rgba(245, 158, 11, 0.15);
+      color: #fde68a;
     }
     .fuel-toggle {
       display: grid;
@@ -270,6 +297,7 @@
       color: var(--muted);
       padding: 40px 20px;
       font-size: 0.9rem;
+      line-height: 1.5;
     }
   </style>
 </head>
@@ -278,7 +306,10 @@
 <header>
   <div class="title-row">
     <h1>⛽ Petrol Finder UK</h1>
-    <span class="sync-badge" id="syncTime">Loading...</span>
+    <div class="badges-right">
+      <span class="loc-badge" id="locBadge">🏠 Bootle</span>
+      <span class="sync-badge" id="syncTime">Loading...</span>
+    </div>
   </div>
 
   <div class="fuel-toggle">
@@ -302,7 +333,7 @@
       <label>Fill Volume (L)</label>
       <input type="number" id="litresInput" value="25" min="1" max="150" oninput="render()" />
     </div>
-    <button class="gps-btn" onclick="locateUser()">📍 GPS</button>
+    <button class="gps-btn" onclick="locateUser(true)">📍 GPS</button>
   </div>
 </header>
 
@@ -322,6 +353,7 @@
 <script>
   const DEFAULT_CENTER = { lat: 53.4576, lng: -2.9961 }; // Bootle
   let userLoc = { ...DEFAULT_CENTER };
+  let isUsingGps = false;
   let rawData = null;
   let fuelType = "e10";
   let filters = {
@@ -388,19 +420,37 @@
     return 2 * r * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
   }
 
-  function locateUser() {
-    if (!navigator.geolocation) return;
-    document.getElementById("syncTime").textContent = "Locating...";
+  function setLocBadge(text, stateClass) {
+    const el = document.getElementById("locBadge");
+    el.textContent = text;
+    el.className = "loc-badge" + (stateClass ? " " + stateClass : "");
+  }
+
+  function locateUser(manualClick = false) {
+    if (!navigator.geolocation) {
+      setLocBadge("🏠 Bootle (No GPS)", "gps-err");
+      if (manualClick) alert("This browser does not support GPS geolocation.");
+      return;
+    }
+    setLocBadge("⏳ Locating...", "");
     navigator.geolocation.getCurrentPosition(
       pos => {
+        isUsingGps = true;
         userLoc = { lat: pos.coords.latitude, lng: pos.coords.longitude };
-        updateSyncLabel();
+        setLocBadge(`📍 GPS (${userLoc.lat.toFixed(2)}, ${userLoc.lng.toFixed(2)})`, "gps-ok");
         render();
       },
-      () => {
-        updateSyncLabel();
+      err => {
+        isUsingGps = false;
+        userLoc = { ...DEFAULT_CENTER };
+        const reason = err.code === 1 ? "Denied" : err.code === 3 ? "Timeout" : "Unavailable";
+        setLocBadge(`🏠 Bootle (GPS ${reason})`, "gps-err");
+        if (manualClick && err.code === 1) {
+          alert("Location access is blocked. Please enable Location Services for your browser in Phone Settings > Privacy & Security > Location Services.");
+        }
+        render();
       },
-      { enableHighAccuracy: true, timeout: 8000 }
+      { enableHighAccuracy: false, timeout: 12000, maximumAge: 60000 }
     );
   }
 
@@ -473,7 +523,7 @@
     }
 
     if (!nearestSix.length) {
-      listEl.innerHTML = `<div class="empty">No stations found within ${maxRadius} miles.<br/>Try increasing the radius above.</div>`;
+      listEl.innerHTML = `<div class="empty">No stations found within ${maxRadius} miles of ${isUsingGps ? "your GPS location" : "Bootle"}.<br/>Try increasing the radius above (note: data covers up to 35 mi from Liverpool).</div>`;
       return;
     }
 
@@ -544,7 +594,7 @@
       rawData = await resp.json();
       updateSyncLabel();
       render();
-      locateUser();
+      locateUser(false);
     } catch (e) {
       document.getElementById("stationList").innerHTML =
         `<div class="empty">Failed to load prices.json. Run GitHub Action first.</div>`;
