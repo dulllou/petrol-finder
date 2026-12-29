@@ -8,6 +8,7 @@ import json
 import math
 import os
 import sys
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -22,6 +23,40 @@ COMMON_HEADERS = {
     "Accept": "application/json",
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
 }
+
+
+RETRY_WAITS = (30, 60, 120)  # seconds between attempts; 4 attempts in total
+RETRY_HTTP_CODES = {429, 500, 502, 503, 504}
+
+
+def urlopen_with_retry(req, timeout=30):
+    """Open a request, retrying on HTTP 429/5xx and network errors.
+
+    Waits 30s, then 60s, then 120s between attempts (4 attempts total).
+    A Retry-After header, when present, is honoured up to 300 seconds.
+    Non-retryable HTTP errors (e.g. 401, 404) raise immediately.
+    """
+    last_err = None
+    for attempt in range(len(RETRY_WAITS) + 1):
+        try:
+            return urllib.request.urlopen(req, timeout=timeout)
+        except urllib.error.HTTPError as e:
+            if e.code not in RETRY_HTTP_CODES:
+                raise
+            last_err = e
+            wait = RETRY_WAITS[attempt] if attempt < len(RETRY_WAITS) else None
+            retry_after = e.headers.get("Retry-After") if e.headers else None
+            if retry_after and retry_after.isdigit() and wait is not None:
+                wait = min(max(wait, int(retry_after)), 300)
+        except (urllib.error.URLError, TimeoutError, ConnectionError) as e:
+            last_err = e
+            wait = RETRY_WAITS[attempt] if attempt < len(RETRY_WAITS) else None
+        if wait is None:
+            break
+        print(f"Request failed ({last_err}); retrying in {wait}s "
+              f"(attempt {attempt + 2}/{len(RETRY_WAITS) + 1})...")
+        time.sleep(wait)
+    raise last_err
 
 
 def haversine_miles(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
@@ -44,7 +79,7 @@ def get_access_token(client_id: str, client_secret: str) -> str:
     ).encode("utf-8")
     headers = {**COMMON_HEADERS, "Content-Type": "application/x-www-form-urlencoded"}
     req = urllib.request.Request(TOKEN_ENDPOINT, data=body, headers=headers, method="POST")
-    with urllib.request.urlopen(req, timeout=30) as resp:
+    with urlopen_with_retry(req, timeout=30) as resp:
         res = json.loads(resp.read().decode("utf-8"))
         data = res.get("data", res)
         token = data.get("access_token")
@@ -62,7 +97,7 @@ def fetch_all_batches(endpoint: str, token: str) -> list[dict]:
         url = f"{endpoint}?batch-number={batch}"
         req = urllib.request.Request(url, headers=headers, method="GET")
         try:
-            with urllib.request.urlopen(req, timeout=30) as resp:
+            with urlopen_with_retry(req, timeout=30) as resp:
                 raw = resp.read().decode("utf-8")
                 res = json.loads(raw) if raw else None
         except urllib.error.HTTPError as e:
