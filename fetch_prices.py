@@ -23,6 +23,14 @@ COMMON_HEADERS = {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
 }
 
+# Shared secret proving to the Cloudflare Worker proxy that this request is
+# ours. Set via the PROXY_SECRET environment variable (GitHub Actions secret);
+# the Worker rejects requests without a matching X-Proxy-Secret header once
+# enforcement is enabled there.
+_proxy_secret = os.environ.get("PROXY_SECRET", "").strip()
+if _proxy_secret:
+    COMMON_HEADERS["X-Proxy-Secret"] = _proxy_secret
+
 
 def haversine_miles(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
     r = 3958.8
