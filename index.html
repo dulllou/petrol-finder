@@ -338,7 +338,7 @@
 </header>
 
 <div class="filters-bar">
-  <button class="chip active" id="chipCards" onclick="toggleChip('cards')">💳 My Fuel Cards (-6p Shell / -5p BP)</button>
+  <button class="chip active" id="chipCards" onclick="toggleChip('cards')">💳 My Fuel Card (-6p Shell)</button>
   <button class="chip active" id="chipCostco" onclick="toggleChip('costco')">🪪 Costco Member</button>
   <button class="chip" id="chipSortDist" onclick="toggleChip('sortDist')">📏 Sort by Distance</button>
 </div>
@@ -465,7 +465,6 @@
     if (!filters.cards) return 0;
     const b = (brand || "").toUpperCase();
     if (b === "SHELL") return 6.0;
-    if (b === "BP") return 5.0;
     return 0;
   }
 
